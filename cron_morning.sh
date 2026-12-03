@@ -27,5 +27,21 @@ mkdir -p "$DIR/reports"
 {
   echo "=== $(date -Iseconds) ==="
   echo "package=$DIR observer_root=$LS4_OBSERVER_ROOT python=$PY"
-  "$PY" "$DIR/make_report.py" --morning
+  output=$("$PY" "$DIR/make_report.py" --morning 2>&1) || true
+  printf '%s\n' "$output"
+  # The NUC has send.py. This Northwestern machine sends with the local mail command.
+  if [ "$(hostname -s 2>/dev/null || hostname)" = "ls4-workstn" ]; then
+    report=$(printf '%s\n' "$output" | sed -n 's/^Wrote //p' | tail -1)
+    if [ -n "$report" ] && [ -f "$report" ]; then
+      base=$(basename "$report")
+      echo "copy $report to ls4-nuc"
+      nuc_ssh=(ssh -i "$HOME/.ssh/id_nuc" -o BatchMode=yes -o ConnectTimeout=20)
+      scp -i "$HOME/.ssh/id_nuc" -o BatchMode=yes -o ConnectTimeout=20 \
+        "$report" "ls4@ls4-nuc:~/kenneth/email/$base" \
+        && "${nuc_ssh[@]}" ls4@ls4-nuc \
+             "python3 ~/kenneth/email/send.py ~/kenneth/email/$base"
+    else
+      echo "no report file to send"
+    fi
+  fi
 } >> "$LOG" 2>&1
