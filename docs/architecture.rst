@@ -66,7 +66,7 @@ When ``night_date`` is known, ``build_dome_report.dome_summary`` picks the
 last close time in this order:
 
 1. **dome_daemon** — ``schmidt dome now closed`` (confirmed close)
-2. **questctl shutter bits** — TCS ``dome status bit`` ``1→2→0``
+2. **questctl shutter bits** — TCS ``dome status bit`` ``1``, then any number of ``2``s, then ``0``
    (``2`` = opening/closing). Usual end-of-night close while questctl is
    still polling during ``stow_telescope``.
 3. **questctl** — ``CLOSE_CODE`` after manual ``closedome`` (command time)

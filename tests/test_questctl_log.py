@@ -73,6 +73,19 @@ def test_shutter_1_2_0_is_close() -> None:
     assert len(closes) == 1 and closes[0] == t2
 
 
+def test_shutter_multiple_2s_is_close() -> None:
+    t0 = datetime(2026, 6, 4, 22, 0, tzinfo=timezone.utc)
+    t1 = datetime(2026, 6, 5, 7, 40, tzinfo=timezone.utc)
+    t2 = datetime(2026, 6, 5, 7, 42, tzinfo=timezone.utc)
+    t3 = datetime(2026, 6, 5, 7, 44, tzinfo=timezone.utc)
+    t4 = datetime(2026, 6, 5, 7, 46, tzinfo=timezone.utc)
+    opens, closes = shutter_opens_and_closes(
+        [(t0, 1), (t1, 2), (t2, 2), (t3, 2), (t4, 0)]
+    )
+    assert opens == []
+    assert closes == [t4]
+
+
 def test_shutter_0_2_0_is_not_close() -> None:
     t0 = datetime(2026, 6, 1, 18, 0, tzinfo=timezone.utc)
     t1 = datetime(2026, 6, 1, 18, 1, tzinfo=timezone.utc)
@@ -146,7 +159,7 @@ def test_dome_summary_prefers_bits_over_close_code() -> None:
     )
     assert summary is not None
     assert summary.last_close_source == "questctl"
-    assert summary.close_note is not None and "1→2→0" in summary.close_note
+    assert summary.close_note is not None and "1→2…→0" in summary.close_note
     assert summary.close_utc is not None
     assert summary.close_utc.hour == 7
     sched.unlink()
@@ -203,6 +216,7 @@ def main() -> int:
         test_load_close_code_epochs,
         test_find_close_after_open,
         test_shutter_1_2_0_is_close,
+        test_shutter_multiple_2s_is_close,
         test_shutter_0_2_0_is_not_close,
         test_find_close_from_synthetic_bit_log,
         test_dome_summary_prefers_bits_over_close_code,

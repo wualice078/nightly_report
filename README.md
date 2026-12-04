@@ -27,7 +27,7 @@ Each `report_YYYYMMDD.txt` has five sections:
 **Dome close time** (first match wins):
 
 1. `~/logs/dome_daemon.log` → `schmidt dome now closed` (confirmed close)
-2. `~/logs/questctl.*.log` → TCS shutter bit `1 → 2 → 0` (`2` = opening/closing)
+2. `~/logs/questctl.*.log` → TCS shutter bit `1`, then any number of `2`s, then `0` (`2` = opening/closing)
 3. `~/logs/questctl.*.log` → `CLOSE_CODE` (manual `closedome`)
 4. Scheduler log → `dome  : closed`
 
@@ -216,7 +216,7 @@ nightly_report/
 | `lib/night_paths.py` | Find obsplan, log.obs, scheduler log, dimm.logs for one night |
 | `lib/practice_config.py` | Paths, email recipient, env defaults |
 | `lib/weather_samples.py` | Parse scheduler weather + dome status lines |
-| `lib/questctl_log.py` | Parse questctl shutter bits (`1→2→0`) and `CLOSE_CODE` |
+| `lib/questctl_log.py` | Parse questctl shutter bits (`1`, any number of `2`s, then `0`) and `CLOSE_CODE` |
 | `lib/dome_daemon.py` | Parse dome_daemon.log closes |
 | `lib/seeing_samples.py` | Load dimm.logs; nearest match per exposure |
 | `tools/check_night.py` | One-night diagnostics |

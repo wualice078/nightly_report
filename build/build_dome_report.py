@@ -6,7 +6,8 @@ Reads dome state changes from the scheduler log and resolves the authoritative
 **last close** time using this priority:
 
     1. dome_daemon ``schmidt dome now closed`` (confirmed close)
-    2. questctl shutter bit ``1→2→0`` (TCS status; ``2`` is opening/closing)
+    2. questctl shutter bit ``1`` then any number of ``2``s then ``0``
+       (TCS status; ``2`` is opening/closing)
     3. questctl ``CLOSE_CODE`` (manual ``closedome``)
     4. scheduler ``dome : closed`` (after last exposure)
 
@@ -409,7 +410,7 @@ def dome_summary(
             )
 
     if questctl_log_dir:
-        # 2) TCS shutter bit 1→2→0 (questctl polling during stow)
+        # 2) TCS shutter bit 1, then any number of 2s, then 0 (questctl polling during stow)
         found = find_night_close_from_dome_bits(
             questctl_log_dir,
             night_date,
@@ -428,7 +429,7 @@ def dome_summary(
                     anchor=anchor,
                     source="questctl",
                     close_utc=close_utc_dt,
-                    close_note="questctl shutter 1→2→0 (TCS dome status; 2 = opening/closing)",
+                    close_note="questctl shutter 1→2…→0 (TCS dome status; any number of 2s = opening/closing)",
                     **close_kwargs,
                 )
             )

@@ -8,9 +8,9 @@ Primary signal (TCS shutter field, echoed as ``dome status bit is N``):
     1 = open
     2 = opening or closing (questctl labels this "unknown")
 
-A real close is ``1 → (optional 2) → 0``. Isolated ``0 → 2 → 0`` blips while
-already closed are ignored. Unix time comes from nearby
-``checking telescope status <epoch>`` lines.
+A real close is ``1``, then any number of ``2``s (including none), then ``0``.
+Isolated ``0 → 2… → 0`` blips while already closed are ignored. Unix time
+comes from nearby ``checking telescope status <epoch>`` lines.
 
 Fallback: ``CLOSE_CODE <epoch>`` after a manual ``closedome`` (signal 10).
 
@@ -380,9 +380,9 @@ def shutter_opens_and_closes(
     """
     Turn bit changes into open and close confirmation times.
 
-    Close: previous stable state was open (1), then 0 (with optional 2 in between).
-    Open: previous stable state was closed (0), then 1 (with optional 2 in between).
-    ``0 → 2 → 0`` does not count as a close.
+    Close: previous stable state was open (1), then 0, with any number of 2s
+    in between (including none). Open is the same from closed (0) to 1.
+    ``0 → 2… → 0`` does not count as a close.
     """
     opens: list[datetime] = []
     closes: list[datetime] = []
@@ -556,7 +556,7 @@ def find_night_close_from_dome_bits(
     scheduler_events: list[tuple[float, str]],
 ) -> tuple[float, datetime] | None:
     """
-    Pick the best shutter-bit close (``1→2→0`` or ``1→0``) for the night.
+    Pick the best shutter-bit close (``1`` then any number of ``2``s then ``0``) for the night.
 
     Used after dome_daemon: questctl is still polling during a normal
     ``stow_telescope``, so the bit stream records the shutter actually closing.

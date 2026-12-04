@@ -10,7 +10,7 @@ closed (weather guard, sun-up, or operator CLOSE).
 Close-time resolution order (see :mod:`build.build_dome_report`):
 
     1. dome_daemon ``schmidt dome now closed`` (this module)
-    2. questctl shutter bit ``1→2→0``
+    2. questctl shutter bit ``1`` then any number of ``2``s then ``0``
     3. questctl ``CLOSE_CODE`` (manual ``closedome``)
     4. scheduler ``dome : closed``
 """
