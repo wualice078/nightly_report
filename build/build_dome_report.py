@@ -5,9 +5,9 @@ Dome open/close timeline and close-time resolution for the nightly report.
 Reads dome state changes from the scheduler log and resolves the authoritative
 **last close** time using this priority:
 
-    1. dome_daemon ``schmidt dome now closed`` (confirmed close)
-    2. questctl shutter bit ``1`` then any number of ``2``s then ``0``
+    1. questctl shutter bit ``1`` then any number of ``2``s then ``0``
        (TCS status; ``2`` is opening/closing)
+    2. dome_daemon ``closed status`` ``0→1`` (or legacy ``schmidt dome now closed``)
     3. questctl ``CLOSE_CODE`` (manual ``closedome``)
     4. scheduler ``dome : closed`` (after last exposure)
 
@@ -259,7 +259,7 @@ def dome_summary(
     Compute dome statistics for one night from available logs.
 
     Parses scheduler dome events first, then optionally refines ``last_close``
-    using dome_daemon then questctl when ``night_date`` is provided.
+    using questctl shutter bits, then dome_daemon, when ``night_date`` is provided.
 
     Returns None when no dome-related inputs exist.
     """
@@ -381,82 +381,61 @@ def dome_summary(
         observing_end=observing_end,
     )
 
-    # 1) dome_daemon — confirmed closed (weather, sun-up, or operator CLOSE)
+    def _accept(found, source: str, note: str):
+        if not found:
+            return None
+        close_ut, close_utc_dt = found
+        return _with_counts(
+            _set_close(
+                first_open=first_open,
+                open_ut=open_ut,
+                intervals=intervals,
+                close_ut=close_ut,
+                anchor=anchor,
+                source=source,
+                close_utc=close_utc_dt,
+                close_note=note,
+                **close_kwargs,
+            )
+        )
+
+    if questctl_log_dir:
+        # 1) TCS shutter bit 1, then any number of 2s, then 0
+        accepted = _accept(
+            find_night_close_from_dome_bits(
+                questctl_log_dir, night_date, first_open, exposure_ut, events
+            ),
+            "questctl",
+            "questctl shutter 1→2…→0 (TCS dome status; any number of 2s = opening/closing)",
+        )
+        if accepted:
+            return accepted
+
+    # 2) dome_daemon status 0→1, or an older "schmidt dome now closed" line
     if dome_daemon_log and first_open is not None:
         daemon_checked = dome_daemon_log.is_file()
         if daemon_checked:
             daemon_closes_on_night = count_daemon_closes_on_night(dome_daemon_log, night_date)
         found = find_night_close_from_daemon(
-            dome_daemon_log,
-            night_date,
-            first_open,
-            exposure_ut,
-            events,
+            dome_daemon_log, night_date, first_open, exposure_ut, events
         )
         if found:
-            close_ut, close_utc_dt = found
-            return _with_counts(
-                _set_close(
-                    first_open=first_open,
-                    open_ut=open_ut,
-                    intervals=intervals,
-                    close_ut=close_ut,
-                    anchor=anchor,
-                    source="dome_daemon",
-                    close_utc=close_utc_dt,
-                    close_note=daemon_close_note(dome_daemon_log, close_utc_dt),
-                    **close_kwargs,
-                )
-            )
+            _ut, close_utc_dt = found
+            accepted = _accept(found, "dome_daemon", daemon_close_note(dome_daemon_log, close_utc_dt))
+            if accepted:
+                return accepted
 
     if questctl_log_dir:
-        # 2) TCS shutter bit 1, then any number of 2s, then 0 (questctl polling during stow)
-        found = find_night_close_from_dome_bits(
-            questctl_log_dir,
-            night_date,
-            first_open,
-            exposure_ut,
-            events,
-        )
-        if found:
-            close_ut, close_utc_dt = found
-            return _with_counts(
-                _set_close(
-                    first_open=first_open,
-                    open_ut=open_ut,
-                    intervals=intervals,
-                    close_ut=close_ut,
-                    anchor=anchor,
-                    source="questctl",
-                    close_utc=close_utc_dt,
-                    close_note="questctl shutter 1→2…→0 (TCS dome status; any number of 2s = opening/closing)",
-                    **close_kwargs,
-                )
-            )
-
         # 3) CLOSE_CODE — manual closedome
-        found = find_night_close_from_questctl(
-            questctl_log_dir,
-            night_date,
-            first_open,
-            exposure_ut,
-            events,
+        accepted = _accept(
+            find_night_close_from_questctl(
+                questctl_log_dir, night_date, first_open, exposure_ut, events
+            ),
+            "questctl",
+            "manual end-of-night (questctl CLOSE_CODE / closedome)",
         )
-        if found:
-            close_ut, close_utc_dt = found
-            return _with_counts(
-                _set_close(
-                    first_open=first_open,
-                    open_ut=open_ut,
-                    intervals=intervals,
-                    close_ut=close_ut,
-                    anchor=anchor,
-                    source="questctl",
-                    close_utc=close_utc_dt,
-                    close_note="manual end-of-night (questctl CLOSE_CODE / closedome)",
-                    **close_kwargs,
-                )
-            )
+        if accepted:
+            return accepted
 
     if first_open is None and not intervals and not still_open and scheduler_close is None:
         if observing_start is None:
@@ -511,6 +490,26 @@ def dome_summary(
     )
 
 
+def close_gap_notes(summary: DomeSummary) -> list[str]:
+    """Short reasons a dome close was seen in a log but not used."""
+    parts: list[str] = []
+    if summary.daemon_checked and summary.daemon_closes_on_night == 0:
+        parts.append("no dome_daemon close")
+    elif summary.daemon_checked:
+        parts.append(f"dome_daemon {summary.daemon_closes_on_night} unmatched")
+    if summary.questctl_checked and summary.questctl_bit_closes_on_night == 0:
+        parts.append("no questctl shutter 1→0")
+    elif summary.questctl_checked:
+        parts.append(
+            f"questctl {summary.questctl_bit_closes_on_night} shutter close(s) unmatched"
+        )
+    if summary.questctl_checked and summary.questctl_closes_on_night == 0:
+        parts.append("no CLOSE_CODE")
+    elif summary.questctl_checked and summary.questctl_closes_on_night:
+        parts.append(f"{summary.questctl_closes_on_night} CLOSE_CODE unmatched")
+    return parts
+
+
 def _format_utc(dt: datetime) -> str:
     """Format a datetime as ``YYYY-MM-DD HH:MM:SS UTC``."""
     u = dt.astimezone(timezone.utc)
@@ -563,9 +562,9 @@ def build_dome_section(
         return "\n".join(lines) + "\n"
 
     if dome_daemon_log and dome_daemon_log.is_file():
-        lines.append(f"  dome_daemon log: {dome_daemon_log}  (preferred close time)")
+        lines.append(f"  dome_daemon log: {dome_daemon_log}  (fallback close: status 0→1)")
     if questctl_log_dir and questctl_log_dir.is_dir():
-        lines.append(f"  questctl logs: {questctl_log_dir}/questctl.*.log  (shutter bits / CLOSE_CODE)")
+        lines.append(f"  questctl logs: {questctl_log_dir}/questctl.*.log  (shutter bits / CLOSE_CODE; preferred close)")
     if scheduler_log:
         lines.append(f"  scheduler log: {scheduler_log}")
 
@@ -615,19 +614,7 @@ def build_dome_section(
             dur = _interval_hours(t0, t1, anchor)
             lines.append(f"    {i:02d}  {t0:9.5f} - {t1:9.5f}  ({dur:.3f} h)")
     elif summary and summary.still_open and summary.open_since is not None:
-        parts = [f"still open from UT {summary.open_since:.5f} h"]
-        if summary.daemon_checked and summary.daemon_closes_on_night == 0:
-            parts.append("no dome_daemon close")
-        elif summary.daemon_checked:
-            parts.append(f"dome_daemon {summary.daemon_closes_on_night} unmatched")
-        if summary.questctl_checked and summary.questctl_bit_closes_on_night == 0:
-            parts.append("no questctl shutter 1→0")
-        elif summary.questctl_checked:
-            parts.append(f"questctl {summary.questctl_bit_closes_on_night} shutter close(s) unmatched")
-        if summary.questctl_checked and summary.questctl_closes_on_night == 0:
-            parts.append("no CLOSE_CODE")
-        elif summary.questctl_checked and summary.questctl_closes_on_night:
-            parts.append(f"{summary.questctl_closes_on_night} CLOSE_CODE unmatched")
+        parts = [f"still open from UT {summary.open_since:.5f} h", *close_gap_notes(summary)]
         lines.append(f"  {'; '.join(parts)}")
     if summary and summary.total_open_h > 0:
         lines.append(f"  total open: {summary.total_open_h:.3f} h ({summary.total_open_h * 60:.1f} min)")

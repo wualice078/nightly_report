@@ -62,3 +62,4 @@ Tests
    python3 tests/test_dome_daemon.py
    python3 tests/test_questctl_log.py
    python3 tests/test_seeing_samples.py
+   python3 tests/test_log_dimm.py

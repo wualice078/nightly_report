@@ -29,22 +29,22 @@ def test_questctl_logs_for_june_night() -> None:
 
 
 def test_long_running_log_filename() -> None:
-    """CLOSE for UT night 20260601 lives in questctl.20260601181324.log."""
+    """Sunrise CLOSE for the night labeled 20260602 lives in questctl.20260601181324.log."""
     logs = questctl_logs_for_night(PRACTICE_QUESTCTL_LOG_DIR, "20260602")
     assert any("20260601" in p.name for p in logs)
-    assert count_questctl_closes_on_night(PRACTICE_QUESTCTL_LOG_DIR, "20260601") >= 1
+    assert count_questctl_closes_on_night(PRACTICE_QUESTCTL_LOG_DIR, "20260602") >= 1
 
 
 def test_load_close_code_epochs() -> None:
-    closes = load_questctl_closes(PRACTICE_QUESTCTL_LOG_DIR, "20260601")
+    closes = load_questctl_closes(PRACTICE_QUESTCTL_LOG_DIR, "20260602")
     assert len(closes) >= 3
-    assert count_questctl_closes_on_night(PRACTICE_QUESTCTL_LOG_DIR, "20260601") >= 3
+    assert count_questctl_closes_on_night(PRACTICE_QUESTCTL_LOG_DIR, "20260602") >= 3
 
 
 def test_find_close_after_open() -> None:
     found = find_night_close_from_questctl(
         PRACTICE_QUESTCTL_LOG_DIR,
-        "20260601",
+        "20260602",
         first_open=22.2,
         exposure_ut=[23.0, 8.5],
         scheduler_events=[(22.2, "open")],
@@ -106,9 +106,9 @@ def test_find_close_from_synthetic_bit_log() -> None:
                 "dome status bit is 2",
                 "checking telescope status 1780524060",
                 "dome status bit is 1",
-                "checking telescope status 1780645489",
+                "checking telescope status 1780559089",
                 "dome status bit is 2",
-                "checking telescope status 1780645566",
+                "checking telescope status 1780559166",
                 "dome status bit is 0",
                 "",
             ]
@@ -136,9 +136,9 @@ def test_dome_summary_prefers_bits_over_close_code() -> None:
             [
                 "checking telescope status 1780524060",
                 "dome status bit is 1",
-                "checking telescope status 1780645566",
+                "checking telescope status 1780559166",
                 "dome status bit is 0",
-                "signal code has been set to CLOSE_CODE 1780649000",
+                "signal code has been set to CLOSE_CODE 1780562600",
                 "",
             ]
         )
@@ -189,7 +189,26 @@ def test_20260603_actions_and_observing_slot() -> None:
     from build.build_exposure_report import exposure_ut_list
     from lib.night_paths import resolve_night_paths
 
+    # Night 20260603 is June 2 18:00 UT through June 3 14:00 UT. The June 3
+    # 22:00 UT shutter test is the next evening (night 20260604).
     paths = resolve_night_paths("20260603", allow_practice_fallback=True)
+    exp_ut = exposure_ut_list(paths.log_obs)
+    summary = dome_summary(
+        paths.scheduler_log,
+        night_date=paths.date,
+        dome_daemon_log=paths.dome_daemon_log,
+        questctl_log_dir=paths.questctl_log_dir,
+        exposure_ut=exp_ut,
+    )
+    assert summary is not None
+    actions = summary.actions
+    assert any(a == "OPEN" and s == "scheduler" for _u, a, s in actions)
+    assert not any(s == "questctl bits" for _u, a, s in actions)
+    assert summary.first_open is not None
+    assert abs(summary.first_open - 22.99194) < 0.01
+    assert summary.last_close is None
+
+    paths = resolve_night_paths("20260604", allow_practice_fallback=True)
     exp_ut = exposure_ut_list(paths.log_obs)
     summary = dome_summary(
         paths.scheduler_log,
@@ -202,11 +221,6 @@ def test_20260603_actions_and_observing_slot() -> None:
     actions = summary.actions
     assert any(a == "OPEN" and s == "questctl bits" for _u, a, s in actions)
     assert any(a == "CLOSED" and s == "questctl bits" for _u, a, s in actions)
-    assert any(a == "OPEN" and s == "scheduler" for _u, a, s in actions)
-    # observing slot is the science open (~22.99), not the 22:00 test
-    assert summary.first_open is not None
-    assert abs(summary.first_open - 22.99194) < 0.01
-    assert summary.last_close is None
 
 
 def main() -> int:

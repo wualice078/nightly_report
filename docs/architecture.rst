@@ -43,11 +43,11 @@ All per-night files live in ``~/data/YYYYMMDD/logs/`` on the mountain.
      - copied in by ``obs_control_script``
      - Field inventory is skipped; summary shows ``n/a``
    * - ``dimm.logs``
-     - ``ntt_dome_status`` (archived here by the morning run)
+     - ``mountain_deploy/log_dimm.py`` every 5 minutes (archived here by the morning run)
      - DIMM column shows ``n/a``
-   * - ``dome_daemon.log``, ``questctl.*.log``
-     - dome_daemon, questctl (in ``~/logs``)
-     - Dome close falls back to the scheduler log
+   * - ``questctl.*.log``, ``dome_daemon.log``
+     - questctl, dome_daemon (in ``~/logs``)
+     - Dome close falls back to ``CLOSE_CODE``, then the scheduler log
 
 The report is built if **any** of the scheduler log, ``log.obs``, or obsplan
 exists. Only when all three are missing does it write a short
@@ -65,12 +65,14 @@ Dome close resolution
 When ``night_date`` is known, ``build_dome_report.dome_summary`` picks the
 last close time in this order:
 
-1. **dome_daemon** — ``schmidt dome now closed`` (confirmed close)
-2. **questctl shutter bits** — TCS ``dome status bit`` ``1``, then any number of ``2``s, then ``0``
-   (``2`` = opening/closing). Usual end-of-night close while questctl is
-   still polling during ``stow_telescope``.
-3. **questctl** — ``CLOSE_CODE`` after manual ``closedome`` (command time)
+1. **questctl shutter bits** — ``dome status bit`` ``1``, then any number of ``2``s, then ``0``
+   (``0`` closed, ``1`` open, ``2`` moving)
+2. **dome_daemon** — ``closed status`` ``0`` to ``1``, or an older ``schmidt dome now closed`` line
+3. **questctl** — ``CLOSE_CODE`` after manual ``closedome``
 4. **scheduler** — ``dome : closed`` after the last exposure
+
+The night labeled ``YYYYMMDD`` runs from 18:00 UT the previous day through
+14:00 UT that morning (La Silla sunset through sunrise).
 
 Night timeline
 --------------

@@ -2,15 +2,14 @@
 """
 Parse Schmidt dome events from ``dome_daemon.log``.
 
-The dome daemon runs on the mountain and logs local Chile timestamps when the
-Schmidt dome closes (weather guard, sun-up, or operator CLOSE). This module is
-the **preferred** close-time source: it logs when the shutter is actually
-closed (weather guard, sun-up, or operator CLOSE).
+The live log does not write ``schmidt dome now closed``. A close is
+``schmidt dome closed status`` changing from ``0`` (open) to ``1`` (closed).
+Older logs that do contain ``schmidt dome now closed`` are still accepted.
 
 Close-time resolution order (see :mod:`build.build_dome_report`):
 
-    1. dome_daemon ``schmidt dome now closed`` (this module)
-    2. questctl shutter bit ``1`` then any number of ``2``s then ``0``
+    1. questctl shutter bit ``1`` then any number of ``2``s then ``0``
+    2. dome_daemon status ``0→1`` (this module), or ``schmidt dome now closed``
     3. questctl ``CLOSE_CODE`` (manual ``closedome``)
     4. scheduler ``dome : closed``
 """
@@ -30,7 +29,20 @@ DAEMON_TS = re.compile(
     r"(?:(AM|PM)\s+)?([+-])(\d{2})\s+(\d{4})"
 )
 DAEMON_CLOSED = re.compile(r"schmidt dome now closed", re.IGNORECASE)
-DAEMON_CLOSING = re.compile(r"closing schmidt dome", re.IGNORECASE)
+# Live dome_daemon.log: 0 = open, 1 = closed. There is no status 2.
+# "schmidt closed status is" and "schmidt dome closed status is" are the same bit.
+DAEMON_STATUS = re.compile(
+    r"schmidt(?: dome)? closed status is\s+(-?\d+)",
+    re.IGNORECASE,
+)
+
+# La Silla (29.3 S, 70.7 W). Chile is UTC-4 in winter and UTC-3 in summer.
+# Sunset is 21.9–24.0 UT (17:50 local in June, 20:35 local in December).
+# Sunrise is 9.6–11.6 UT (06:36 local in December, 07:30 local in June).
+# get_ut_date before 08:00 local returns that morning's date, which is the
+# UT date of the sunrise. The night is the previous sunset through that sunrise.
+NIGHT_START_UT_HOUR = 18.0  # previous UT day, before the earliest sunset
+NIGHT_END_UT_HOUR = 14.0  # label date, after the latest sunrise and before the next evening
 
 _MONTH = {
     "Jan": 1,
@@ -77,23 +89,32 @@ def utc_to_ut_decimal(utc_dt: datetime) -> float:
     return u.hour + u.minute / 60 + u.second / 3600 + u.microsecond / 3_600_000_000
 
 
+def night_window_utc(night_date: str) -> tuple[datetime, datetime]:
+    """
+    Return ``(start, end)`` UTC for the observing night labeled ``night_date``.
+
+    ``night_date`` is the local morning date (``get_ut_date`` before 08:00).
+    Start is 18:00 UT the previous day, before the earliest La Silla sunset.
+    End is 14:00 UT on ``night_date``, after the latest sunrise and before the
+    next evening's sunset.
+    """
+    d0 = datetime.strptime(night_date, "%Y%m%d").replace(tzinfo=timezone.utc)
+    start = (d0 - timedelta(days=1)) + timedelta(hours=NIGHT_START_UT_HOUR)
+    end = d0 + timedelta(hours=NIGHT_END_UT_HOUR)
+    return start, end
+
+
 def belongs_to_ut_night(utc_dt: datetime, night_date: str) -> bool:
     """
-    Return True if ``utc_dt`` falls in the UT observing night labeled ``night_date``.
+    Return True if ``utc_dt`` falls in the observing night labeled ``night_date``.
 
-    A UT night runs from 12:00 UT on ``night_date`` through ~18:00 UT the next
-    calendar day (matching LS4 scheduler conventions).
+    See :func:`night_window_utc`. A December night labeled ``20261209`` includes
+    the sunset of Dec 8 (~23:30 UT) through the sunrise close on Dec 9 (~09:00 UT).
+    It does not include 23:50 UT on Dec 9, which is the following evening.
     """
+    start, end = night_window_utc(night_date)
     u = utc_dt.astimezone(timezone.utc)
-    d0 = datetime.strptime(night_date, "%Y%m%d").date()
-    d1 = d0 + timedelta(days=1)
-    ud = u.date()
-    ut_h = u.hour + u.minute / 60.0
-    if ud == d0 and ut_h >= 12.0:
-        return True
-    if ud == d1 and ut_h < 18.0:
-        return True
-    return False
+    return start <= u < end
 
 
 @lru_cache(maxsize=8)
@@ -105,15 +126,27 @@ def _daemon_close_rows(path_str: str, mtime_ns: int, size: int) -> tuple[tuple[d
     on every summary/dome section call.
     """
     out: list[tuple[datetime, int]] = []
+    prev_status: int | None = None
     try:
         with Path(path_str).open(encoding="utf-8", errors="replace") as fh:
             for i, line in enumerate(fh):
-                if not DAEMON_CLOSED.search(line):
+                status_m = DAEMON_STATUS.search(line)
+                is_now_closed = DAEMON_CLOSED.search(line) is not None
+                if status_m is None and not is_now_closed:
                     continue
                 local_dt = _parse_daemon_timestamp(line)
                 if local_dt is None:
                     continue
-                out.append((local_dt.astimezone(timezone.utc), i))
+                utc = local_dt.astimezone(timezone.utc)
+                if status_m is not None:
+                    status = int(status_m.group(1))
+                    # 0 → 1 is the shutter going from open to closed.
+                    # Repeated "status is 1" lines are the already-shut heartbeat.
+                    if prev_status == 0 and status == 1:
+                        out.append((utc, i))
+                    prev_status = status
+                    continue
+                out.append((utc, i))
     except OSError:
         return ()
     return tuple(out)
@@ -121,7 +154,10 @@ def _daemon_close_rows(path_str: str, mtime_ns: int, size: int) -> tuple[tuple[d
 
 def load_dome_daemon_closes(path: Path | None) -> list[datetime]:
     """
-    Return UTC datetimes of ``schmidt dome now closed`` events, in log order.
+    Return UTC datetimes of dome closes, in log order.
+
+    A close is ``closed status`` changing from 0 to 1, or a legacy
+    ``schmidt dome now closed`` line.
 
     Returns an empty list when ``path`` is missing or unreadable.
     """

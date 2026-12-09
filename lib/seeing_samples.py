@@ -2,8 +2,8 @@
 """
 Load ESO DIMM seeing samples from ``dimm.logs``.
 
-On the mountain, ``ntt_dome_status`` appends lines like
-``2026-06-24T15:00:00Z 0.662`` to ``~/logs/dimm.logs`` roughly every 60 s.
+On the mountain, ``mountain_deploy/log_dimm.py`` appends lines like
+``2026-06-24T15:00:00Z 0.662`` to ``~/logs/dimm.logs`` when ESO publishes a new timestamp.
 The exposure table joins the nearest sample within 10 minutes of each exposure UT.
 
 After a successful **morning** live report, :func:`archive_and_clear_dimm_log`
@@ -108,20 +108,6 @@ def dimm_for_exposure(
     return hit.arcsec if hit else "n/a"
 
 
-def archive_and_clear_dimm_log(
-    log_path: Path,
-    night_date: str,
-    archive_path: Path | None = None,
-) -> int:
-    """
-    Archive this night's ``dimm.logs`` lines, then truncate the live file.
-
-    Returns the number of lines archived. When ``archive_path`` is set and lines
-    exist, writes them there before clearing ``log_path``.
-    """
-    return _archive_and_clear_log(log_path, night_date, archive_path)
-
-
 def _lines_for_night(log_path: Path, night_date: str) -> list[str]:
     """Collect raw log lines belonging to UT night ``night_date``."""
     if not log_path.is_file():
@@ -137,12 +123,15 @@ def _lines_for_night(log_path: Path, night_date: str) -> list[str]:
     return out
 
 
-def _archive_and_clear_log(
+def archive_and_clear_dimm_log(
     log_path: Path,
     night_date: str,
     archive_path: Path | None = None,
 ) -> int:
-    """Internal helper for :func:`archive_and_clear_dimm_log`."""
+    """
+    Copy this night's lines to ``archive_path`` when that path is set, then
+    empty ``log_path``. Returns how many lines were copied.
+    """
     lines = _lines_for_night(log_path, night_date)
     if archive_path is not None and lines:
         archive_path.parent.mkdir(parents=True, exist_ok=True)

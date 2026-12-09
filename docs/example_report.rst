@@ -41,11 +41,11 @@ lives on the mountain.
    * - dome_daemon log
      - ``~/recent_logs/logfiles/dome_daemon.log`` (no entries for this night)
      - ``~/logs/dome_daemon.log``
-     - Preferred dome close time
+     - Dome close after questctl shutter bits
    * - questctl logs
      - ``~/recent_logs/logfiles/questctl.*.log`` (no entries for this night)
      - ``~/logs/questctl.*.log``
-     - Dome close from shutter bits or CLOSE_CODE
+     - Dome close from shutter bits, then CLOSE_CODE
 
 obsplan
 ~~~~~~~

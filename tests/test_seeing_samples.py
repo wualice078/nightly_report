@@ -36,7 +36,7 @@ def test_load_dimm_samples_filters_night() -> None:
         "2026-06-09T19:00:00Z 0.500\n"
     )
     try:
-        samples = load_dimm_samples(log, "20260608")
+        samples = load_dimm_samples(log, "20260609")
         assert len(samples) == 2
         assert samples[0].arcsec == "1.120"
         assert samples[1].arcsec == "0.937"
@@ -78,7 +78,7 @@ def test_archive_and_clear_dimm_log() -> None:
         "2026-06-09T19:00:00Z 0.500\n"
     )
     try:
-        n = archive_and_clear_dimm_log(log, "20260608", archive)
+        n = archive_and_clear_dimm_log(log, "20260609", archive)
         assert n == 2
         assert archive.read_text().count("\n") == 2
         assert log.read_text() == ""

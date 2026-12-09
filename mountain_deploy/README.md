@@ -1,5 +1,7 @@
-# DIMM snippet for ntt_dome_status
+# DIMM log
 
-Paste the block marked in this file into `$LS4_ROOT/bin/ntt_dome_status` on the mountain (after the date-tolerance check, before the final OPEN/CLOSED `echo`).
+`log_dimm.py` downloads the La Silla seeing file and appends a new timestamp to `~/logs/dimm.logs`. Run it from cron every 5 minutes. Do not call it from `ntt_dome_status`.
 
-See the main [README](../README.md#dimm-column-optional).
+```
+*/5 * * * * /home/ls4/ls4_venv/bin/python3 /home/observer/nightly_report/mountain_deploy/log_dimm.py
+```

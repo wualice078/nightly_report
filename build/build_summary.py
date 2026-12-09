@@ -11,7 +11,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from build.build_dome_report import dome_summary
+from build.build_dome_report import close_gap_notes, dome_summary
 from build.compare_obsplan_log import (
     field_counts,
     is_observing_field,
@@ -59,20 +59,7 @@ def _source_label(source: str | None, note: str | None = None) -> str:
 
 def _close_missing_reason(dome) -> str:
     """Explain why dome close could not be resolved."""
-    parts = ["scheduler log ended open"]
-    if dome.daemon_checked and dome.daemon_closes_on_night == 0:
-        parts.append("no dome_daemon close")
-    elif dome.daemon_checked:
-        parts.append(f"dome_daemon {dome.daemon_closes_on_night} unmatched")
-    if dome.questctl_checked and dome.questctl_bit_closes_on_night == 0:
-        parts.append("no questctl shutter 1→0")
-    elif dome.questctl_checked:
-        parts.append(f"questctl {dome.questctl_bit_closes_on_night} shutter close(s) unmatched")
-    if dome.questctl_checked and dome.questctl_closes_on_night == 0:
-        parts.append("no CLOSE_CODE")
-    elif dome.questctl_checked and dome.questctl_closes_on_night:
-        parts.append(f"{dome.questctl_closes_on_night} CLOSE_CODE unmatched")
-    return "; ".join(parts)
+    return "; ".join(["scheduler log ended open", *close_gap_notes(dome)])
 
 
 def build_summary_section(
@@ -88,9 +75,9 @@ def build_summary_section(
     """
     Build the ``=== Night summary ===`` report section.
 
-    Timeline lines are printed in topological order: dome open, observing
-    start, observing end, dome close. Close resolution still uses
-    dome_daemon → questctl shutter bits → CLOSE_CODE → scheduler.
+    Timeline lines are printed in order: dome open, observing start,
+    observing end, dome close. Close resolution uses questctl shutter bits,
+    then dome_daemon, then CLOSE_CODE, then the scheduler.
     """
     planned = parse_obsplan(obsplan)
     log_lines = parse_log_obs(log_obs)

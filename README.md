@@ -26,10 +26,12 @@ Each `report_YYYYMMDD.txt` has five sections:
 
 **Dome close time** (first match wins):
 
-1. `~/logs/dome_daemon.log` → `schmidt dome now closed` (confirmed close)
-2. `~/logs/questctl.*.log` → TCS shutter bit `1`, then any number of `2`s, then `0` (`2` = opening/closing)
+1. `~/logs/questctl.*.log` → shutter bit `1`, then any number of `2`s, then `0` (`0` closed, `1` open, `2` moving)
+2. `~/logs/dome_daemon.log` → `closed status` changing from `0` to `1` (older logs: `schmidt dome now closed`)
 3. `~/logs/questctl.*.log` → `CLOSE_CODE` (manual `closedome`)
 4. Scheduler log → `dome  : closed`
+
+The night labeled `YYYYMMDD` is 18:00 UT on the previous day through 14:00 UT that morning. That covers La Silla sunset through sunrise.
 
 See [examples/report_example.txt](examples/report_example.txt) for layout (abbreviated).
 
@@ -44,15 +46,16 @@ cd ~/nightly_report
 git pull
 ```
 
-Morning cron:
+Crontab for `observer`:
 
 ```
 0 7 * * * /home/observer/nightly_report/cron_morning.sh
+*/5 * * * * /home/ls4/ls4_venv/bin/python3 /home/observer/nightly_report/mountain_deploy/log_dimm.py
 ```
 
-### DIMM column (optional)
+### DIMM column
 
-The report reads `~/logs/dimm.logs`. To fill it, add the DIMM block from [`mountain_deploy/ntt_dome_status`](mountain_deploy/ntt_dome_status) into `$LS4_ROOT/bin/ntt_dome_status` — after the date-tolerance check, before the final `echo … OPEN|CLOSED` line. Stdout to the weather server stays the same; the script appends lines like `2026-06-24T15:00:00Z 0.662` to `~/logs/dimm.logs` when it runs (~60 s). You do not need to create that file by hand.
+The report reads `~/logs/dimm.logs`. [`mountain_deploy/log_dimm.py`](mountain_deploy/log_dimm.py) downloads `dimm.last` and appends a line only when ESO publishes a new timestamp. The 5-minute cron above does that. It is not part of `ntt_dome_status`. You do not need to create `dimm.logs` by hand. At 07:00 the morning job copies that night's lines to `~/data/YYYYMMDD/logs/dimm.logs` and empties the live file.
 
 ---
 
@@ -62,8 +65,8 @@ The report reads `~/logs/dimm.logs`. To fill it, add the DIMM block from [`mount
 |------|------|
 | Night data | `~/data/YYYYMMDD/logs/log.obs`, `…/YYYYMMDD.log` |
 | Obsplan | `~/obsplans/YYYYMMDD/YYYYMMDD.obsplan` |
-| Dome close (primary) | `~/logs/dome_daemon.log` |
-| Dome close (fallback) | `~/logs/questctl.*.log` |
+| Dome close (first) | `~/logs/questctl.*.log` |
+| Dome close (next) | `~/logs/dome_daemon.log` |
 | DIMM samples | `~/logs/dimm.logs` |
 | Report output | `~/nightly_report/reports/report_YYYYMMDD.txt` |
 
@@ -135,13 +138,13 @@ LS4_PRACTICE_ROOT=~/2026_recent_logs/obslogs_and_plans python3 tests/test_practi
 python3 tests/test_dome_daemon.py
 python3 tests/test_questctl_log.py
 python3 tests/test_seeing_samples.py
+python3 tests/test_log_dimm.py
 ```
 
 ### Verify dome close on the mountain
 
 ```tcsh
-grep 'CLOSE_CODE' $LS4_ROOT/logs/questctl.*.log | tail -3
-grep -c 'dome  : closed' $HOME/data/YYYYMMDD/logs/YYYYMMDD.log
+python3 tools/check_night.py YYYYMMDD
 ```
 
 ### Verify DIMM
@@ -204,7 +207,7 @@ nightly_report/
   tools/                    # check_night, batch build
   tests/                    # unit + practice-night tests
   reports/                  # output report_YYYYMMDD.txt
-  mountain_deploy/          # DIMM hook snippet for ntt_dome_status
+  mountain_deploy/          # log_dimm.py, run from cron every 5 minutes
   examples/                 # sample report layout
 ```
 
@@ -236,7 +239,7 @@ Set by `cron_morning.sh` on the mountain unless overridden.
 | `LS4_DATA_ROOT` | `/home/observer/data:…` | Night data directories |
 | `LS4_OBSPLAN_ROOT` | `/home/observer/obsplans:…` | Obsplan directories |
 | `LS4_QUESTCTL_LOG_DIR` | `$LS4_ROOT/logs` | questctl.*.log |
-| `LS4_DOME_DAEMON_LOG` | `$LS4_ROOT/logs/dome_daemon.log` | dome_daemon (preferred close) |
+| `LS4_DOME_DAEMON_LOG` | `$LS4_ROOT/logs/dome_daemon.log` | dome_daemon close, after questctl bits |
 | `LS4_DIMM_LOG` | `$LS4_ROOT/logs/dimm.logs` | Live DIMM samples |
 | `LS4_LIVE_ONLY` | `1` | Skip practice fallback |
 | `LS4_PYTHON` | auto | Python for cron |
@@ -254,7 +257,7 @@ Set by `cron_morning.sh` on the mountain unless overridden.
 | Symptom | Check |
 |---------|--------|
 | No dome close | `python3 tools/check_night.py YYYYMMDD` — look for shutter `1→0` and `CLOSE_CODE` counts for that UT night (not bare `grep \| tail`, which mixes nights). Questctl scans **all** `~/logs/questctl.*.log` files (long-running logs keep the start date in the filename). |
-| DIMM all `n/a` | `tail ~/logs/dimm.logs` — add DIMM block to `ntt_dome_status` (see Deploy) |
+| DIMM all `n/a` | `tail ~/logs/dimm.logs` — cron `mountain_deploy/log_dimm.py` every 5 minutes |
 | Missing night data | `ls ~/data/YYYYMMDD/logs/log.obs` |
 | Wrong user | Run as **observer**, not `ls4` |
 | tcsh syntax errors | Use `setenv` / `` set N = `get_ut_date` ``, not bash `export` |

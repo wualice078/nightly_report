@@ -27,7 +27,7 @@ from datetime import datetime, timedelta, timezone
 from functools import lru_cache
 from pathlib import Path
 
-from lib.dome_daemon import belongs_to_ut_night, utc_to_ut_decimal
+from lib.dome_daemon import belongs_to_ut_night, night_window_utc, utc_to_ut_decimal
 from lib.weather_samples import night_anchor_ut, to_night_ut
 
 CLOSE_CODE = re.compile(r"signal code has been set to CLOSE_CODE\s+(\d+)")
@@ -45,14 +45,13 @@ def _night_epoch_bounds(night_date: str) -> tuple[int, int]:
     """
     Unix epoch ``[lo, hi]`` covering UT night ``night_date``.
 
-    Starts at 12:00 UT on the **previous** calendar day so shutter state from
-    the prior evening is available for ``1→0`` detection; event lists are still
-    filtered with :func:`belongs_to_ut_night`. ``hi`` is 18:00 UT the day after
-    ``night_date``.
+    Starts six hours before :func:`night_window_utc` so the shutter bit from
+    before sunset is available for ``1→0`` detection. Event lists are still
+    filtered with :func:`belongs_to_ut_night`. ``hi`` is the end of that window.
     """
-    d0 = datetime.strptime(night_date, "%Y%m%d").replace(tzinfo=timezone.utc)
-    lo = int((d0 - timedelta(hours=12)).timestamp())  # previous day 12:00 UT
-    hi = int((d0 + timedelta(days=1, hours=18)).timestamp())
+    start, end = night_window_utc(night_date)
+    lo = int((start - timedelta(hours=6)).timestamp())
+    hi = int(end.timestamp())
     return lo, hi
 
 
@@ -73,8 +72,9 @@ def questctl_logs_for_night(log_dir: Path | None, night_date: str) -> list[Path]
         d0 = datetime.strptime(night_date, "%Y%m%d")
     except ValueError:
         return sorted(log_dir.glob("questctl.*.log"))
-    night_end = d0 + timedelta(days=2)
-    night_start_ts = (d0.replace(tzinfo=timezone.utc) + timedelta(hours=12)).timestamp()
+    # A log that starts after this morning cannot hold tonight's sunrise close.
+    night_end = d0 + timedelta(days=1)
+    night_start_ts = night_window_utc(night_date)[0].timestamp()
 
     scored: list[tuple[datetime, Path]] = []
     for path in log_dir.glob("questctl.*.log"):
@@ -161,11 +161,6 @@ def _grep_lines(path: Path, pattern: str) -> list[str]:
             if cre.search(line):
                 out.append(line.rstrip("\n"))
     return out
-
-
-def _close_code_lines(path: Path):
-    """Yield lines containing ``CLOSE_CODE`` without loading the whole log."""
-    yield from _grep_lines(path, "CLOSE_CODE")
 
 
 def _seek_near_epoch(path: Path, epoch_lo: int) -> int:
@@ -454,12 +449,6 @@ def load_questctl_shutter_closes(log_dir: Path | None, night_date: str) -> list[
     return closes
 
 
-def load_questctl_shutter_opens(log_dir: Path | None, night_date: str) -> list[datetime]:
-    """Return shutter-open confirmations (``0→1``) on UT night ``night_date``."""
-    opens, _closes = _shutter_events_on_night(log_dir, night_date)
-    return opens
-
-
 def count_questctl_bit_closes_on_night(log_dir: Path | None, night_date: str) -> int:
     """Count ``1→0`` shutter closes on UT night ``night_date``."""
     return len(load_questctl_shutter_closes(log_dir, night_date))
@@ -476,7 +465,7 @@ def recent_questctl_closes(log_dir: Path | None, *, limit: int = 5) -> list[tupl
     # Newest filename first among everything still on disk.
     paths = sorted(log_dir.glob("questctl.*.log"), reverse=True) if log_dir and log_dir.is_dir() else []
     for path in paths:
-        for line in _close_code_lines(path):
+        for line in _grep_lines(path, "CLOSE_CODE"):
             m = CLOSE_CODE.search(line)
             if not m:
                 continue
@@ -494,7 +483,7 @@ def load_questctl_closes(log_dir: Path | None, night_date: str) -> list[datetime
     """
     out: list[datetime] = []
     for path in questctl_logs_for_night(log_dir, night_date):
-        for line in _close_code_lines(path):
+        for line in _grep_lines(path, "CLOSE_CODE"):
             m = CLOSE_CODE.search(line)
             if not m:
                 continue
@@ -555,30 +544,13 @@ def find_night_close_from_dome_bits(
     exposure_ut: list[float],
     scheduler_events: list[tuple[float, str]],
 ) -> tuple[float, datetime] | None:
-    """
-    Pick the best shutter-bit close (``1`` then any number of ``2``s then ``0``) for the night.
-
-    Used after dome_daemon: questctl is still polling during a normal
-    ``stow_telescope``, so the bit stream records the shutter actually closing.
-    """
+    """Pick the shutter-bit close (``1``, then any number of ``2``s, then ``0``)."""
     return _pick_close_after_open(
         load_questctl_shutter_closes(log_dir, night_date),
         first_open,
         exposure_ut,
         scheduler_events,
     )
-
-
-def find_night_open_from_dome_bits(
-    log_dir: Path | None,
-    night_date: str,
-) -> tuple[float, datetime] | None:
-    """Return the first shutter-open (``0→1``) on ``night_date``, if any."""
-    opens = load_questctl_shutter_opens(log_dir, night_date)
-    if not opens:
-        return None
-    dt = min(opens)
-    return utc_to_ut_decimal(dt), dt
 
 
 def find_night_close_from_questctl(

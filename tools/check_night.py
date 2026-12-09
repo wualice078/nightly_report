@@ -122,7 +122,7 @@ def main() -> int:
         elif dimm_path == DIMM_LOG:
             print("  (empty — cleared after morning report; check data/.../logs/dimm.logs)")
     else:
-        print("  file not found (deploy ntt_dome_status DIMM hook on mountain)")
+        print("  file not found (cron mountain_deploy/log_dimm.py every 5 minutes)")
     return 0
 
 
