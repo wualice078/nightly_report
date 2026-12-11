@@ -42,10 +42,8 @@ def _format_ut(ut: float) -> str:
     return f"{ut:.3f} h ({h:02d}:{m:02d}:{s:02d} UT)"
 
 
-def _source_label(source: str | None, note: str | None = None) -> str:
+def _source_label(source: str | None) -> str:
     """Append a short parenthetical describing where a dome time came from."""
-    if note:
-        return f" ({note})"
     if source is None:
         return ""
     if source == "dome_daemon":
@@ -136,7 +134,7 @@ def build_summary_section(
         if dome.last_close is not None and not dome.still_open:
             lines.append(
                 f"  Dome close:        {_format_ut(dome.last_close)}"
-                f"{_source_label(dome.last_close_source, dome.close_note)}"
+                f"{_source_label(dome.last_close_source)}"
             )
         elif dome.still_open:
             lines.append(f"  Dome close:        n/a ({_close_missing_reason(dome)})")

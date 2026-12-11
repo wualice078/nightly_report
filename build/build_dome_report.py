@@ -27,7 +27,6 @@ from pathlib import Path
 from lib.dome_daemon import (
     belongs_to_ut_night,
     count_daemon_closes_on_night,
-    daemon_close_note,
     find_night_close_from_daemon,
     load_dome_daemon_closes,
     utc_to_ut_decimal,
@@ -57,8 +56,8 @@ class DomeSummary:
     * ``last_close`` — physical dome close
 
     ``last_close_source`` is one of ``questctl``, ``scheduler``, ``dome_daemon``,
-    or None when no close was resolved. ``close_utc`` and ``close_note`` are set
-    when the close came from questctl (shutter bit or CLOSE_CODE) or dome_daemon.
+    or None when no close was resolved. ``close_utc`` is set when the close
+    came from questctl or dome_daemon.
     """
 
     first_open: float | None
@@ -69,7 +68,6 @@ class DomeSummary:
     open_since: float | None
     last_close_source: str | None = None  # "questctl" | "scheduler" | "dome_daemon"
     close_utc: datetime | None = None
-    close_note: str | None = None
     dome_open_source: str | None = None
     observing_start: float | None = None
     observing_end: float | None = None
@@ -130,7 +128,6 @@ def _set_close(
     anchor: float,
     source: str,
     close_utc: datetime | None,
-    close_note: str | None,
     dome_open_source: str | None = None,
     observing_start: float | None = None,
     observing_end: float | None = None,
@@ -160,7 +157,6 @@ def _set_close(
         open_since=None,
         last_close_source=source,
         close_utc=close_utc,
-        close_note=close_note,
         dome_open_source=dome_open_source,
         observing_start=observing_start,
         observing_end=observing_end,
@@ -234,17 +230,18 @@ def _observing_slot_open(
     """
     Open time for the observing slot (not a short test).
 
-    If there are exposures, use the last OPEN at or before the first exposure.
+    If there are exposures, use the last OPEN strictly before the first one.
+    A later moving bit that returns to open does not replace that time.
     """
     if not opens:
         return None
     if not exposure_ut:
         return min(opens, key=lambda u: to_night_ut(u, anchor))
     first_e = min(to_night_ut(u, anchor) for u in exposure_ut)
-    before = [u for u in opens if to_night_ut(u, anchor) <= first_e + 0.25]
+    before = [u for u in opens if to_night_ut(u, anchor) < first_e]
     if before:
         return max(before, key=lambda u: to_night_ut(u, anchor))
-    return min(opens, key=lambda u: to_night_ut(u, anchor))
+    return None
 
 
 def dome_summary(
@@ -372,6 +369,10 @@ def dome_summary(
                 still_open = True
         anchor = night_anchor_ut(events + [(slot_open, "open")], exposure_ut)
         observing_start, observing_end = _exposure_span(exposure_ut, anchor)
+    elif exposure_ut:
+        # Every logged open is at or after the first exposure. Do not report
+        # one of those as the dome open.
+        first_open = None
     elif first_open is not None:
         dome_open_source = "scheduler"
 
@@ -381,7 +382,7 @@ def dome_summary(
         observing_end=observing_end,
     )
 
-    def _accept(found, source: str, note: str):
+    def _accept(found, source: str):
         if not found:
             return None
         close_ut, close_utc_dt = found
@@ -394,7 +395,6 @@ def dome_summary(
                 anchor=anchor,
                 source=source,
                 close_utc=close_utc_dt,
-                close_note=note,
                 **close_kwargs,
             )
         )
@@ -406,7 +406,6 @@ def dome_summary(
                 questctl_log_dir, night_date, first_open, exposure_ut, events
             ),
             "questctl",
-            "questctl shutter 1→2…→0 (TCS dome status; any number of 2s = moving)",
         )
         if accepted:
             return accepted
@@ -420,8 +419,7 @@ def dome_summary(
             dome_daemon_log, night_date, first_open, exposure_ut, events
         )
         if found:
-            _ut, close_utc_dt = found
-            accepted = _accept(found, "dome_daemon", daemon_close_note(dome_daemon_log, close_utc_dt))
+            accepted = _accept(found, "dome_daemon")
             if accepted:
                 return accepted
 
@@ -432,7 +430,6 @@ def dome_summary(
                 questctl_log_dir, night_date, first_open, exposure_ut, events
             ),
             "questctl",
-            "manual end-of-night (questctl CLOSE_CODE / closedome)",
         )
         if accepted:
             return accepted
@@ -526,8 +523,6 @@ def _resolved_close_lines(summary: DomeSummary) -> list[str]:
         f"    dome close         UT {summary.last_close:.5f} h"
         f" (from {summary.last_close_source})"
     ]
-    if summary.close_note:
-        lines.append(f"                       {summary.close_note}")
     if summary.close_utc is not None:
         lines.append(f"                       {_format_utc(summary.close_utc)}")
     return lines

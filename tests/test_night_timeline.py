@@ -45,7 +45,15 @@ def test_evening_close_does_not_beat_morning_close() -> None:
     qdir = Path(tempfile.mkdtemp())
     qlog = qdir / "questctl.20261208180000.log"
     lines = []
-    for ts, bit in ((eve_open, 1), (eve_close, 0), (mor_open, 1), (mor_close, 0)):
+    later_open = _epoch(2026, 12, 9, 1, 41, 35)  # 1.693 h, after the first exposure
+    for ts, bit in (
+        (eve_open, 1),
+        (eve_close, 0),
+        (mor_open, 1),
+        (later_open, 2),
+        (later_open, 1),
+        (mor_close, 0),
+    ):
         lines.append(f"checking telescope status {ts}")
         lines.append(f"dome status bit is {bit}")
     qlog.write_text("\n".join(lines) + "\n")
@@ -69,6 +77,9 @@ def test_evening_close_does_not_beat_morning_close() -> None:
         assert summary.close_utc.day == 9 and summary.close_utc.hour == 9
         assert summary.last_close is not None
         assert abs(summary.last_close - 9.014167) < 0.01
+        assert summary.first_open is not None
+        assert abs(summary.first_open - 1.53) < 0.001
+        assert summary.first_open < 1.557
         assert summary.total_open_h < 12.0
         uts = [ut for ut, _action, _source in summary.actions]
         assert uts.index(next(u for u in uts if u >= 18.0)) < uts.index(next(u for u in uts if u < 14.0))

@@ -68,8 +68,6 @@ def main() -> int:
     if summary.last_close is not None:
         print(f"  last close:  {summary.last_close:.3f} h UT")
         print(f"  source:      {summary.last_close_source}")
-        if summary.close_note:
-            print(f"  note:        {summary.close_note}")
         if summary.close_utc:
             print(f"  UTC:         {summary.close_utc.isoformat()}")
     elif summary.still_open:

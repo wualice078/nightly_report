@@ -159,7 +159,6 @@ def test_dome_summary_prefers_bits_over_close_code() -> None:
     )
     assert summary is not None
     assert summary.last_close_source == "questctl"
-    assert summary.close_note is not None and "1→2…→0" in summary.close_note
     assert summary.close_utc is not None
     assert summary.close_utc.hour == 7
     sched.unlink()
