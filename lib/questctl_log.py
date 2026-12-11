@@ -6,7 +6,7 @@ Primary signal (TCS shutter field, echoed as ``dome status bit is N``):
 
     0 = closed
     1 = open
-    2 = opening or closing (questctl labels this "unknown")
+    2 = moving (questctl labels this "unknown")
 
 A real close is ``1``, then any number of ``2``s (including none), then ``0``.
 Isolated ``0 → 2… → 0`` blips while already closed are ignored. Unix time

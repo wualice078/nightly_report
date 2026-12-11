@@ -6,7 +6,7 @@ Reads dome state changes from the scheduler log and resolves the authoritative
 **last close** time using this priority:
 
     1. questctl shutter bit ``1`` then any number of ``2``s then ``0``
-       (TCS status; ``2`` is opening/closing)
+       (TCS status; ``2`` is moving)
     2. dome_daemon ``closed status`` ``0→1`` (or legacy ``schmidt dome now closed``)
     3. questctl ``CLOSE_CODE`` (manual ``closedome``)
     4. scheduler ``dome : closed`` (after last exposure)
@@ -263,7 +263,7 @@ def dome_summary(
 
     Returns None when no dome-related inputs exist.
     """
-    events = load_dome_events(scheduler_log)
+    events = sorted(load_dome_events(scheduler_log), key=lambda ev: to_night_ut(ev[0]))
     if not events and not dome_daemon_log and not questctl_log_dir:
         return None
 
@@ -406,7 +406,7 @@ def dome_summary(
                 questctl_log_dir, night_date, first_open, exposure_ut, events
             ),
             "questctl",
-            "questctl shutter 1→2…→0 (TCS dome status; any number of 2s = opening/closing)",
+            "questctl shutter 1→2…→0 (TCS dome status; any number of 2s = moving)",
         )
         if accepted:
             return accepted
@@ -548,7 +548,7 @@ def build_dome_section(
     dome_daemon. The resolved close is the observing-slot end, not a short test.
     """
     lines = ["=== Dome ===", "  UT in hours"]
-    events = load_dome_events(scheduler_log)
+    events = sorted(load_dome_events(scheduler_log), key=lambda ev: to_night_ut(ev[0]))
     summary = dome_summary(
         scheduler_log,
         night_date=night_date,

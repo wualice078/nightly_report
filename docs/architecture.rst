@@ -77,9 +77,10 @@ The night labeled ``YYYYMMDD`` runs from 18:00 UT the previous day through
 Night timeline
 --------------
 
-UT times after local midnight are mapped to a continuous 24–48 h timeline
-(``lib.weather_samples.to_night_ut``) so exposures, weather, and dome events
-sort and join correctly across midnight.
+Sorting uses a fixed split (``lib.weather_samples.to_night_ut``). Hours from
+18:00 through 24:00 stay as themselves. Hours from 00:00 through 14:00 sort
+as hour+24, so 1.x is always after 23.x. Report lines still print the clock
+hour. The split does not depend on the first dome open.
 
 DIMM cleanup
 ------------

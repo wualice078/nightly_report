@@ -38,8 +38,9 @@ def test_load_dimm_samples_filters_night() -> None:
     try:
         samples = load_dimm_samples(log, "20260609")
         assert len(samples) == 2
-        assert samples[0].arcsec == "1.120"
-        assert samples[1].arcsec == "0.937"
+        # Night order: 23:30 UT on the previous evening, then 05:15 the next morning.
+        assert samples[0].arcsec == "0.937"
+        assert samples[1].arcsec == "1.120"
     finally:
         log.unlink(missing_ok=True)
 

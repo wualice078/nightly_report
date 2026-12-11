@@ -4,9 +4,10 @@ Parse scheduler weather and dome status lines for nightly reports.
 
 The scheduler log (``YYYYMMDD.log``) contains periodic lines with Temp, Humid,
 wind speed, and wind direction, plus dome open/closed state changes. This module
-extracts those samples and provides helpers for the **continuous night timeline**
-(UT hours after midnight are mapped to 24–48 h so sorting and joins work across
-local midnight).
+extracts those samples and provides helpers for the **continuous night timeline**.
+A night is 18:00–24:00 UT, then 00:00–14:00 UT the next morning. Hours from
+0 through 14 sort as hour+24 so they come after 18–24. Reports still print
+the clock hour.
 
 Used by:
 
@@ -33,6 +34,12 @@ DOME_LINE = re.compile(
 )
 
 GRID_STEP = 0.5  # 30 minutes in decimal UT hours
+
+# One observing night on the clock. 18:00–24:00 is the evening (previous UT
+# date). 00:00–14:00 is the next morning and sorts later. Same bounds as
+# lib.dome_daemon.night_window_utc.
+NIGHT_EVENING_START_UT = 18.0
+NIGHT_MORNING_END_UT = 14.0
 
 # ESO meteo.last uses ~9999 for a dead / missing sensor. Those values get into
 # the scheduler log via ntt_dome_status → weather_srv → questctl.
@@ -118,32 +125,32 @@ def night_anchor_ut(
     exposure_ut: list[float],
 ) -> float:
     """
-    Return the evening-side UT hour that starts the observing night.
+    Return the evening start of the night timeline, 18:00 UT.
 
-    Used as the reference for mapping post-midnight times onto a continuous
-    timeline via :func:`to_night_ut`.
+    The split is fixed for every night: 18–24 stay, and 0–14 sort as hour+24.
+    It does not depend on the first dome open or the first exposure.
+    ``dome`` and ``exposure_ut`` are accepted so existing callers keep working.
     """
-    for ut, st in dome:
-        if st == "open":
-            return ut
-    if not exposure_ut:
-        return 12.0
-    uts = exposure_ut
-    if max(uts) - min(uts) > 12.0:
-        evening = [u for u in uts if u >= 12.0]
-        if evening:
-            return min(evening)
-    return min(uts)
+    del dome, exposure_ut
+    return NIGHT_EVENING_START_UT
 
 
-def to_night_ut(ut: float, anchor: float) -> float:
+def to_night_ut(ut: float, anchor: float = NIGHT_EVENING_START_UT) -> float:
     """
     Map a clock UT hour onto the continuous night timeline.
 
-    Times more than 2 h before ``anchor`` are treated as after local midnight
-    and receive +24 h so they sort after evening exposures.
+    Hours from 0 through 14 are the morning after the evening, so they sort
+    as hour+24. Hours from 18 through 24 stay as themselves. ``anchor`` is
+    ignored; a morning dome open must not pull 1.x ahead of 23.x.
+
+    Already-shifted values (24 and above) are left alone, so this is safe to
+    call on a time that was wrapped once. Reports print the clock hour via
+    :func:`display_ut` or the original UT stored with the event.
     """
-    if ut < anchor - 2.0:
+    del anchor
+    if ut >= 24.0:
+        return ut
+    if ut <= NIGHT_MORNING_END_UT:
         return ut + 24.0
     return ut
 

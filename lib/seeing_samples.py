@@ -58,8 +58,8 @@ def load_dimm_samples(path: Path | None, night_date: str) -> list[SeeingSample]:
     """
     Load UTC-stamped arcsec lines from ``dimm.logs`` for one UT night.
 
-    Returns samples sorted by UT. Empty when the file is missing or has no
-    matching lines.
+    Returns samples in night order (18–24, then 0–14). Empty when the file
+    is missing or has no matching lines.
     """
     if path is None or not path.is_file():
         return []
@@ -72,7 +72,7 @@ def load_dimm_samples(path: Path | None, night_date: str) -> list[SeeingSample]:
         if not belongs_to_ut_night(utc_dt, night_date):
             continue
         out.append(SeeingSample(utc_to_ut_decimal(utc_dt), arcsec))
-    out.sort(key=lambda s: s.ut)
+    out.sort(key=lambda s: to_night_ut(s.ut))
     return out
 
 
