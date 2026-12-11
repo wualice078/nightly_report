@@ -222,6 +222,33 @@ def collect_dome_actions(
     return tuple((clock, action, source) for _n, clock, action, source in rows)
 
 
+def open_closed_intervals(
+    actions: tuple[tuple[float, str, str], ...],
+    anchor: float,
+) -> list[tuple[float, float]]:
+    """
+    Every span from a real open until the next close, in night order.
+
+    An ``OPEN`` while the dome is already open does not start a new span.
+    That includes the scheduler repeating an open, and a moving bit returning
+    to open. ``MOVING`` is ignored.
+    """
+    intervals: list[tuple[float, float]] = []
+    open_ut: float | None = None
+    for ut, action, _source in actions:
+        if action == "OPEN":
+            if open_ut is None:
+                open_ut = ut
+        elif action in ("CLOSED", "CLOSE_CODE"):
+            if open_ut is None:
+                continue
+            if to_night_ut(ut, anchor) <= to_night_ut(open_ut, anchor):
+                continue
+            intervals.append((open_ut, ut))
+            open_ut = None
+    return intervals
+
+
 def _observing_slot_open(
     opens: list[float],
     exposure_ut: list[float],
@@ -303,17 +330,20 @@ def dome_summary(
     actions: tuple[tuple[float, str, str], ...] = ()
 
     def _with_counts(resolved: DomeSummary) -> DomeSummary:
-        return DomeSummary(
-            **{
-                **resolved.__dict__,
-                "daemon_checked": daemon_checked,
-                "daemon_closes_on_night": daemon_closes_on_night,
-                "questctl_checked": questctl_checked,
-                "questctl_closes_on_night": questctl_closes_on_night,
-                "questctl_bit_closes_on_night": questctl_bit_closes_on_night,
-                "actions": actions,
-            }
-        )
+        data = {
+            **resolved.__dict__,
+            "daemon_checked": daemon_checked,
+            "daemon_closes_on_night": daemon_closes_on_night,
+            "questctl_checked": questctl_checked,
+            "questctl_closes_on_night": questctl_closes_on_night,
+            "questctl_bit_closes_on_night": questctl_bit_closes_on_night,
+            "actions": actions,
+        }
+        if actions:
+            ivals = open_closed_intervals(actions, anchor)
+            data["intervals"] = ivals
+            data["total_open_h"] = _total_interval_hours(ivals, anchor)
+        return DomeSummary(**data)
 
     if not night_date:
         if first_open is None and not intervals and not still_open and scheduler_close is None:

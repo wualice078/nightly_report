@@ -80,6 +80,11 @@ def test_evening_close_does_not_beat_morning_close() -> None:
         assert summary.first_open is not None
         assert abs(summary.first_open - 1.53) < 0.001
         assert summary.first_open < 1.557
+        assert len(summary.intervals) == 2
+        assert abs(summary.intervals[0][0] - 23.440556) < 0.001
+        assert abs(summary.intervals[0][1] - 23.538333) < 0.001
+        assert abs(summary.intervals[1][0] - 1.454167) < 0.001
+        assert abs(summary.intervals[1][1] - 9.014167) < 0.001
         assert summary.total_open_h < 12.0
         uts = [ut for ut, _action, _source in summary.actions]
         assert uts.index(next(u for u in uts if u >= 18.0)) < uts.index(next(u for u in uts if u < 14.0))
